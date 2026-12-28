@@ -6963,7 +6963,8 @@ function buildFor(u){
   let m;const ec=u.el?hexOf(ELC[u.el]):0xffffff;
   /* 有全身立绘就用立绘：头、身、手、兵器是同一张画 */
   {const P=(typeof window!=='undefined'&&window.PHOTO)||null,k=P&&palKey(u),fb=(P&&P.fb&&k)?P.fb[k]:null;
-   if(fb){const mm=(P.fbm&&P.fbm[k])||null;m=artFigure(fb,mm);
+   if(fb){const mm=(P.fbm&&P.fbm[k])||null;
+     m=(typeof buildArt3D==='function')?buildArt3D(THREE,fb,mm,null):artFigure(fb,mm);
      if(mm&&mm.ar>0.78)m.userData.scale*=0.70;   /* 近方形＝只有头，缩小 */
      if(u.boss)m.userData.scale*=1.18;
      m.traverse(o=>{if(o.material){const mt=o.material;mt.userData.baseO=mt.opacity;}});
@@ -7304,6 +7305,263 @@ function blobTex(){
   x.fillStyle=g;x.beginPath();x.ellipse(48,48,48,48,0,0,6.283);x.fill();
   return BLOBT=new THREE.CanvasTexture(c);
 }
+/* ===== 把全身立绘吹成真正的三维模型，并绑骨 =====
+   轮廓做距离变换当厚度 → 前后两层缝成一个有体积的网格 → 按人体比例建骨架
+   → GPU 蒙皮 → 招式直接驱动骨骼。模型吃场景打光，镜头绕过去能看出厚度。 */
+
+function _alphaGrid(img,nx,ny){
+  const cv=document.createElement('canvas');cv.width=nx;cv.height=ny;
+  const c=cv.getContext('2d',{willReadFrequently:true});
+  c.drawImage(img,0,0,nx,ny);
+  const d=c.getImageData(0,0,nx,ny).data, a=new Float32Array(nx*ny);
+  for(let i=0;i<nx*ny;i++)a[i]=d[i*4+3]/255;
+  return a;
+}
+/* 两遍 chamfer 距离变换：到轮廓外侧的距离 */
+function _dist(mask,nx,ny){
+  const INF=1e9,d=new Float32Array(nx*ny);
+  for(let i=0;i<nx*ny;i++)d[i]=mask[i]?INF:0;
+  const at=(x,y)=>(x<0||y<0||x>=nx||y>=ny)?0:d[y*nx+x];
+  for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const i=y*nx+x;if(!d[i])continue;
+    d[i]=Math.min(d[i],at(x-1,y)+1,at(x,y-1)+1,at(x-1,y-1)+1.414,at(x+1,y-1)+1.414);}
+  for(let y=ny-1;y>=0;y--)for(let x=nx-1;x>=0;x--){const i=y*nx+x;if(!d[i])continue;
+    d[i]=Math.min(d[i],at(x+1,y)+1,at(x,y+1)+1,at(x+1,y+1)+1.414,at(x-1,y+1)+1.414);}
+  return d;
+}
+function _dilate(mask,nx,ny,n){
+  let m=mask;
+  for(let k=0;k<n;k++){const o=new Float32Array(nx*ny);
+    for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){
+      let v=0;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+        const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=nx||yy>=ny)continue;
+        if(m[yy*nx+xx])v=1;}
+      o[y*nx+x]=v;}
+    m=o;}
+  return m;
+}
+/* 点到线段的距离 */
+function _segd(px,py,ax,ay,bx,by){
+  const vx=bx-ax,vy=by-ay,wx=px-ax,wy=py-ay;
+  const L=vx*vx+vy*vy; let t=L?((wx*vx+wy*vy)/L):0;
+  t=t<0?0:(t>1?1:t);
+  const dx=px-(ax+vx*t),dy=py-(ay+vy*t);
+  return Math.sqrt(dx*dx+dy*dy);
+}
+
+/* 骨架：比例用人体常规，单位是模型局部坐标（脚在 y=0） */
+function _skelSpec(W,H){
+  const hw=W*0.5;
+  return [
+    /* name      x            y        parent */
+    ['hips',     0,           0.465*H, null],
+    ['spine',    0,           0.580*H, 'hips'],
+    ['chest',    0,           0.700*H, 'spine'],
+    ['neck',     0,           0.790*H, 'chest'],
+    ['head',     0,           0.865*H, 'neck'],
+    ['shL',      0.17*hw*2,   0.770*H, 'chest'],
+    ['elbL',     0.25*hw*2,   0.645*H, 'shL'],
+    ['hndL',     0.31*hw*2,   0.520*H, 'elbL'],
+    ['shR',     -0.17*hw*2,   0.770*H, 'chest'],
+    ['elbR',    -0.25*hw*2,   0.645*H, 'shR'],
+    ['hndR',    -0.31*hw*2,   0.520*H, 'elbR'],
+    ['hipL',     0.085*hw*2,  0.455*H, 'hips'],
+    ['knL',      0.095*hw*2,  0.235*H, 'hipL'],
+    ['ftL',      0.100*hw*2,  0.015*H, 'knL'],
+    ['hipR',    -0.085*hw*2,  0.455*H, 'hips'],
+    ['knR',     -0.095*hw*2,  0.235*H, 'hipR'],
+    ['ftR',     -0.100*hw*2,  0.015*H, 'knR']
+  ];
+}
+
+function buildArt3D(THREE,url,meta,onReady){
+  const H=1.92, ar=(meta&&meta.ar)||0.50, W=H*ar;
+  const g=new THREE.Group();
+  g.userData={kind:'art3d',W,H,scale:1,root:g,face:1,ready:false,bones:null,
+    s:{lean:0,crouch:0,push:0,shake:0,rise:0},pose:'idle',pt:0,cur:{},tgt:{}};
+
+  const img=new Image();
+  img.onload=()=>{
+    try{
+      const nx=46, ny=Math.max(24,Math.round(nx/ar));
+      const a=_alphaGrid(img,nx,ny);
+      const mask=new Float32Array(nx*ny);
+      for(let i=0;i<nx*ny;i++)mask[i]=a[i]>0.45?1:0;
+      const dist=_dist(mask,nx,ny);
+      let dmax=0;for(let i=0;i<nx*ny;i++)if(dist[i]<1e8&&dist[i]>dmax)dmax=dist[i];
+      if(!dmax)dmax=1;
+      const geoMask=_dilate(mask,nx,ny,1);      /* 几何略放大，精确轮廓交给 alphaTest */
+      const Tmax=Math.min(W*0.26,0.30);
+
+      const pos=[],uv=[],idx=[],si=[],sw=[];
+      const vid=new Int32Array(nx*ny*2).fill(-1);
+      const px=[],py=[];
+      const X=i=>(i/(nx-1)-0.5)*W, Y=j=>(1-j/(ny-1))*H;
+      for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+        const k=j*nx+i; if(!geoMask[k])continue;
+        const dd=dist[k]>1e8?0:dist[k];
+        const t=Tmax*Math.sqrt(Math.max(0,Math.min(1,dd/dmax)));
+        const x=X(i),y=Y(j),u=i/(nx-1),v=1-j/(ny-1);
+        vid[k]=pos.length/3;      pos.push(x,y, t); uv.push(u,v); px.push(x);py.push(y);
+        vid[nx*ny+k]=pos.length/3;pos.push(x,y,-t); uv.push(u,v); px.push(x);py.push(y);
+      }
+      const q=(i,j)=>{
+        const a0=vid[j*nx+i],b0=vid[j*nx+i+1],c0=vid[(j+1)*nx+i+1],d0=vid[(j+1)*nx+i];
+        if(a0<0||b0<0||c0<0||d0<0)return;
+        idx.push(a0,d0,c0, a0,c0,b0);                       /* 正面 */
+        const a1=vid[nx*ny+j*nx+i],b1=vid[nx*ny+j*nx+i+1],
+              c1=vid[nx*ny+(j+1)*nx+i+1],d1=vid[nx*ny+(j+1)*nx+i];
+        idx.push(a1,c1,d1, a1,b1,c1);                       /* 背面 */
+      };
+      for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++)q(i,j);
+
+      /* ---- 骨架 ---- */
+      const spec=_skelSpec(W,H), bones=[], byName={}, rest=[];
+      spec.forEach(([n,bx,by,par])=>{
+        const b=new THREE.Bone(); b.name=n;
+        const p=par?byName[par]:null;
+        const prs=p?rest[bones.indexOf(p)]:{x:0,y:0};
+        b.position.set(bx-prs.x, by-prs.y, 0);
+        if(p)p.add(b);
+        byName[n]=b; bones.push(b); rest.push({x:bx,y:by,par});
+      });
+      /* ---- 蒙皮权重：到骨段的距离 ---- */
+      const nV=pos.length/3;
+      for(let v=0;v<nV;v++){
+        const vx=px[v],vy=py[v];
+        const w=[];
+        for(let b=0;b<bones.length;b++){
+          const r=rest[b], pr=r.par?rest[spec.findIndex(s=>s[0]===r.par)]:r;
+          let d=_segd(vx,vy,r.x,r.y,pr.x,pr.y);
+          /* 手臂只管身体外侧，免得一抬手把躯干也带歪 */
+          const nm=spec[b][0];
+          if(/^(sh|elb|hnd)/.test(nm)){
+            const side=nm.endsWith('L')?1:-1;
+            if(vx*side < W*0.04) d+=W*0.55;
+            if(vy < H*0.42 || vy > H*0.86) d+=W*0.45;
+          }
+          if(/^(hip[LR]|kn|ft)/.test(nm) && vy>H*0.52) d+=W*0.6;
+          if(nm==='head' && vy<H*0.76) d+=W*0.7;
+          w.push([1/(Math.pow(d,2.4)+1e-4), b]);
+        }
+        w.sort((p0,p1)=>p1[0]-p0[0]);
+        const top=w.slice(0,4); let s=0; top.forEach(t=>s+=t[0]);
+        for(let k=0;k<4;k++){si.push(top[k]?top[k][1]:0); sw.push(top[k]?top[k][0]/s:0);}
+      }
+
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+      geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+      geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(si,4));
+      geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(sw,4));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+
+      const tex=new THREE.Texture(img);
+      if(tex.colorSpace!==undefined&&THREE.SRGBColorSpace)tex.colorSpace=THREE.SRGBColorSpace;
+      tex.needsUpdate=true; tex.anisotropy=4;
+      const mat=new THREE.MeshPhongMaterial({map:tex,transparent:true,alphaTest:0.42,
+        side:THREE.DoubleSide,shininess:8,specular:0x161616,
+        emissive:0x8c8c8c,emissiveMap:tex});
+      mat.userData.baseC=new THREE.Color(0xffffff);
+
+      const mesh=new THREE.SkinnedMesh(geo,mat);
+      const skel=new THREE.Skeleton(bones);
+      mesh.add(bones[0]);
+      mesh.bind(skel);
+      mesh.frustumCulled=false;
+      g.add(mesh);
+
+      g.userData.mesh=mesh;g.userData.bones=byName;g.userData.boneList=bones;
+      g.userData.rest=rest;g.userData.spec=spec;g.userData.ready=true;
+      /* 骨骼初始旋转留底 */
+      g.userData.base={};bones.forEach(b=>{g.userData.base[b.name]=b.rotation.clone();});
+      if(onReady)onReady(g);
+    }catch(e){ if(onReady)onReady(g); }
+  };
+  img.onerror=()=>{if(onReady)onReady(g);};
+  img.src=url;
+  return g;
+}
+
+/* ===== 招式姿势表：每式给出骨骼的目标角度 ===== */
+const POSE3D={
+  idle   :{_r:[0,0,0],_k:0.00006},
+  windup :{chest:[0,-0.46,0], spine:[0,-0.24,0], hips:[0,-0.16,0], head:[0,-0.24,0],
+           shL:[0.25,0,-1.70], elbL:[0,0,-1.05], shR:[0,0,0.50], elbR:[0,0,0.62],
+           hipL:[-0.30,0,0], knL:[0.52,0,0], knR:[0.30,0,0],
+           _r:[-0.16,-0.05,-0.14],_k:0.00002},
+  cast   :{chest:[-0.34,0,0], spine:[-0.16,0,0], hips:[-0.06,0,0], head:[-0.38,0,0],
+           shL:[-1.85,0,-0.80], elbL:[-0.62,0,-0.40], shR:[-1.65,0,0.74], elbR:[-0.56,0,0.38],
+           knL:[0.14,0,0], knR:[0.14,0,0],
+           _r:[0,0.10,0.04],_k:0.00002},
+  slash  :{chest:[0.10,0.66,0], spine:[0.06,0.36,0], hips:[0,0.26,0], head:[0,0.40,0.14],
+           shL:[0.55,0,1.95], elbL:[0,0,0.42], shR:[0,0,-0.62], elbR:[0,0,-0.48],
+           hipL:[0.62,0,0], knL:[-0.42,0,0], hipR:[-0.40,0,0], knR:[0.50,0,0],
+           _r:[0.52,0,0.26],_k:0.0000002},
+  point  :{chest:[0,-0.20,0], head:[0,-0.16,0],
+           shL:[-2.05,0,-0.26], elbL:[-0.14,0,-0.08], shR:[0,0,0.42], elbR:[0,0,0.56],
+           _r:[0.10,0,0.06],_k:0.00002},
+  guard  :{chest:[0.34,0,0], spine:[0.22,0,0], hips:[0.16,0,0], head:[0.30,0,0],
+           shL:[-1.35,0,-1.35], elbL:[-0.45,0,-1.75], shR:[-1.28,0,1.35], elbR:[-0.42,0,1.70],
+           hipL:[-0.46,0,0], hipR:[-0.46,0,0], knL:[0.70,0,0], knR:[0.70,0,0],
+           _r:[-0.14,-0.10,-0.08],_k:0.00002},
+  hit    :{chest:[0.52,0,0], spine:[0.30,0,0], hips:[0.18,0,0], head:[0.66,0,-0.20],
+           shL:[0.60,0,-1.05], elbL:[0.30,0,-0.58], shR:[0.60,0,1.05], elbR:[0.30,0,0.58],
+           hipL:[-0.20,0,0], knL:[0.44,0,0], knR:[0.34,0,0],
+           _r:[-0.34,0,-0.18],_k:0.0000006},
+  dodge  :{chest:[0,-0.74,0.34], spine:[0,-0.42,0.20], hips:[0,-0.26,0.14], head:[0,-0.50,0.18],
+           shL:[0,0,-1.15], shR:[0,0,1.15], hipL:[0.30,0,0], knL:[0.50,0,0], knR:[0.30,0,0],
+           _r:[-0.26,0,-0.42],_k:0.0000004},
+  fly    :{chest:[-0.60,0,0], spine:[-0.34,0,0], hips:[-0.44,0,0], head:[-0.42,0,0],
+           shL:[-1.00,0,-0.80], shR:[-1.00,0,0.80],
+           hipL:[0.78,0,0], knL:[-0.60,0,0], hipR:[0.66,0,0], knR:[-0.50,0,0],
+           _r:[0.20,0.46,0.10],_k:0.00002},
+  victory:{chest:[-0.22,0,0], head:[-0.32,0,0],
+           shL:[-2.70,0,-0.42], elbL:[-0.42,0,-0.26], shR:[0,0,0.36], elbR:[0,0,0.46],
+           _r:[0,0.06,0],_k:0.00004}
+};
+function animArt3D(m,pose,t,dt,fx){
+  const u=m.userData; if(!u.ready)return;
+  const B=u.bones, P=POSE3D[pose]||POSE3D.idle;
+  if(!u._p)u._p={};
+  const k=1-Math.pow(P._k===undefined?0.00005:P._k,Math.min(0.05,dt||0.016));
+  /* 根位移：上步、腾空、后仰 */
+  const R0=P._r||[0,0,0];
+  if(!u.rootOff)u.rootOff={x:0,y:0,z:0};
+  u.rootOff.x+=(R0[0]-u.rootOff.x)*k;
+  u.rootOff.y+=(R0[1]-u.rootOff.y)*k;
+  u.rootOff.z+=(R0[2]-u.rootOff.z)*k;
+  /* 向目标姿势过渡 */
+  for(const n in B){
+    const b=B[n], base=u.base[n], tg=P[n];
+    const tx=base.x+(tg?tg[0]:0), ty=base.y+(tg?tg[1]:0), tz=base.z+(tg?tg[2]:0);
+    b.rotation.x+=(tx-b.rotation.x)*k;
+    b.rotation.y+=(ty-b.rotation.y)*k;
+    b.rotation.z+=(tz-b.rotation.z)*k;
+  }
+  /* 呼吸、重心微摆、兵器余势 */
+  const br=Math.sin(t*1.9)*0.022, sw=Math.sin(t*0.9)*0.016;
+  if(B.chest)  {B.chest.rotation.x+=br; B.chest.rotation.z+=sw*0.5;}
+  if(B.spine)  {B.spine.rotation.x+=br*0.6;}
+  if(B.head)   {B.head.rotation.y+=Math.sin(t*0.7)*0.05; B.head.rotation.x-=br*0.7;}
+  if(B.shL)    {B.shL.rotation.z-=Math.sin(t*1.5)*0.03;}
+  if(B.shR)    {B.shR.rotation.z+=Math.sin(t*1.5+1.1)*0.03;}
+  /* 受击抖动 */
+  const s=u.s;
+  if(s.shake>0.001&&B.chest){
+    B.chest.rotation.z+=(Math.random()-0.5)*s.shake*0.25;
+    B.chest.rotation.x+=(Math.random()-0.5)*s.shake*0.2;
+  }
+  if(s.crouch&&B.hips)B.hips.position.y=u.rest[0].y-s.crouch*0.12;
+}
+
+/* 取骨骼在世界空间的位置，给特效当挂点 */
+function art3DBone(m,name,out){
+  const u=m.userData; if(!u.ready||!u.bones[name])return null;
+  return u.bones[name].getWorldPosition(out||new THREE.Vector3());
+}
+
 function artFigure(url,meta){
   const H=1.92, ar=(meta&&meta.ar)||0.56, W=H*ar;
   const geo=new THREE.PlaneGeometry(W,H,10,20);
@@ -7881,14 +8139,19 @@ function cut3D(stage,figs,el){
   let ENV=null;
   try{ENV=mkEnv3(THREE,R3,(typeof CUTSTYLE!=='undefined'&&CUTSTYLE)||'mount',el,Wp,Hp,
         (typeof bgURL==='function')?bgURL((typeof CUTSTYLE!=='undefined'&&CUTSTYLE)||'mount'):null);}catch(e){ENV=null;}
-  const items=figs.map(f=>{const m=buildFor(f.u);scene.add(m);const face=f.side==='R'?-1:1;
+  const items=figs.map(f=>{const mdl=buildFor(f.u);
+    const is3=(mdl.userData.kind==='art3d')&&!!ENV;
+    if(is3)ENV.scene.add(mdl);else scene.add(mdl);
+    let m=mdl;
+    if(is3){m=new THREE.Object3D();m.userData=mdl.userData;scene.add(m);}
+    const face=f.side==='R'?-1:1;
     m.rotation.set(0.12,face*(m.userData.kind==='hum'||m.userData.kind==='ghost'?0.75:1.15),0);
     const aura=new THREE.Sprite(new THREE.SpriteMaterial({map:gt,color:new THREE.Color(ELC[f.u.el]).lerp(new THREE.Color(0xffffff),0.2),blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,depthTest:false,opacity:0.30}));
     aura.position.z=-400;aura.renderOrder=-2;scene.add(aura);
     const sh=new THREE.Sprite(new THREE.SpriteMaterial({map:gt,color:0x000000,transparent:true,depthWrite:false,depthTest:false,opacity:0.45}));sh.position.z=-450;sh.renderOrder=-3;scene.add(sh);
     const wx=(f.side==='R'?1:-1)*1.42, wz=(f.side==='R'?-0.30:0.30);
     const gshadow=ENV?ENV.blob():null;
-    return {f,m,aura,sh,t:R()*6,wx,wz,gshadow};});
+    return {f,m,mdl,is3,aura,sh,t:R()*6,wx,wz,gshadow};});
   // 五行粒子
   const N=70,pos=new Float32Array(N*3),col=new Float32Array(N*3),vel=[];
   const cc=pal.map(c=>new THREE.Color(c));
@@ -7902,13 +8165,43 @@ function cut3D(stage,figs,el){
   const pts=new THREE.Points(pg,new THREE.PointsMaterial({size:Math.max(6,Wp*0.012),map:gt,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.9}));
   scene.add(pts);
   const FX=mkFX3(THREE,scene,items,Wp,Hp,pal);
+  try{window.__CUTITEMS=items;}catch(e){}
   let alive=true,last=performance.now(),raf=0,T=0;
   const loop=now=>{if(!alive)return;const dt=Math.min(0.05,(now-last)/1000);last=now;T+=dt;const sr=stage.getBoundingClientRect();
     for(const it of items){const r=it.f.el.getBoundingClientRect(),op=parseFloat(getComputedStyle(it.f.el).opacity);it.t+=dt;
       const kx=(it.kick&&it.kick.x)||0,ky=(it.kick&&it.kick.y)||0,zm=it.zoom||0;
       const pose=it.f.pose||'idle';
       const isArt=it.m.userData.kind==='art';
+      const is3=it.is3;
       let cx,cy,s,fy;
+      if(ENV&&is3){
+        /* ===== 真三维模型：直接活在透视场景里，吃场景打光，骨骼跟着招式动 ===== */
+        const gy=ENV.groundY(it.wx,it.wz), sc=it.mdl.userData.scale*(1+zm);
+        const fsign=it.f.side==='R'?-1:1;
+        const ro=it.mdl.userData.rootOff||{x:0,y:0,z:0}, inward=(fsign<0?-1:1);
+        it.mdl.position.set(it.wx+kx*0.004+ro.x*inward*-1, gy+ky*0.004+ro.y, it.wz+ro.z);
+        it.mdl.scale.setScalar(sc);
+        it.mdl.rotation.y=(fsign<0?0.34:-0.34);          /* 各自侧身对着对手，脸还看得见 */
+        animArt3D(it.mdl,pose,it.t,dt);
+        setOpacity(it.mdl,isNaN(op)?1:op);
+        if(it.gshadow){const sw=1.92*it.m.userData.scale*0.58;
+          it.gshadow.position.set(it.wx,gy+0.02,it.wz);it.gshadow.scale.set(sw,sw*0.50,1);
+          it.gshadow.material.opacity=0.55*(isNaN(op)?1:op);}
+        /* 屏幕层的替身：特效照旧按像素坐标挂在人身上 */
+        const pr=ENV.project(it.wx,gy,it.wz,1.92*it.mdl.userData.scale);
+        s=(pr.px/1.92)*(1+zm); cx=pr.x+kx; fy=pr.y+ky; cy=-fy;
+        it.m.position.set(cx,fy,0);it.m.scale.setScalar(s);it.m.userData.face=fsign;
+        const mmz=/brightness\(([\d.]+)\)/.exec(getComputedStyle(it.f.seal).filter||'');
+        setFlash(it.mdl,Math.max(it.flash||0,mmz?Math.max(0,(parseFloat(mmz[1])-1)/1.6):0));
+        const hot3=pose==='cast'||pose==='slash'||pose==='windup'||pose==='victory';
+        const ah3=s*1.92;
+        it.aura.position.set(cx,fy+ah3*0.52,-400);
+        it.aura.scale.setScalar(ah3*(hot3?1.75:1.30)*(1+Math.sin(it.t*3)*0.06));
+        it.aura.material.opacity=(hot3?0.50:0.22)*(isNaN(op)?1:op);
+        it.sh.position.set(cx,fy-ah3*0.035,-450);it.sh.scale.set(ah3*0.60,ah3*0.13,1);
+        it.sh.material.opacity=0.42*(isNaN(op)?1:op);
+        continue;
+      }
       if(ENV&&isArt){
         /* 人站在三维地面上：世界坐标投到画面，随镜头一起推拉摇移 */
         const gy=ENV.groundY(it.wx,it.wz);
