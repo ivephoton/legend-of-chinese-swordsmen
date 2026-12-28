@@ -1089,7 +1089,14 @@ body{background:transparent}
 /* 把原本方方正正的面板、按钮，换成古风异形 */
 .cmd,.lbox,.dlg,.jinfo,.tipbox,.udbox,.pbar,.bt .side .card,.modal,.hud{
   border:0!important;border-image:none!important;border-radius:0!important;
-  background:transparent!important;position:relative}
+  background:transparent!important}
+/* 只有本来没有定位的元素才补 relative，绝不覆盖 absolute/fixed */
+.jinfo,.bt .side .card{position:relative}
+/* 剧情文字框：不论多长都不许顶出屏幕，超出就自己滚 */
+.dlg{max-height:min(46vh,calc(100dvh - 120px - env(safe-area-inset-top,0px)));overflow:auto;
+  -webkit-overflow-scrolling:touch}
+.dlg .tx{overflow-wrap:anywhere}
+.scn-t{padding-top:env(safe-area-inset-top,0px)}
 .cmd::before,.lbox::before,.dlg::before,.jinfo::before,.tipbox::before,.udbox::before,.pbar::before,.bt .side .card::before,.modal::before,.hud::before,
 .cmd::after,.lbox::after,.dlg::after,.jinfo::after,.tipbox::after,.udbox::after,.pbar::after,.bt .side .card::after,.modal::after,.hud::after{
   content:"";position:absolute;pointer-events:none}
