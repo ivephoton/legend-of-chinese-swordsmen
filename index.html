@@ -6982,10 +6982,9 @@ function buildFor(u){
   /* 有全身立绘就用立绘：头、身、手、兵器是同一张画 */
   {const P=(typeof window!=='undefined'&&window.PHOTO)||null,k=P&&palKey(u),fb=(P&&P.fb&&k)?P.fb[k]:null;
    if(fb){const mm=(P.fbm&&P.fbm[k])||null;
-     /* 战斗演出用头像，不用全身照 */
-     const pu=(typeof photoURL==='function')?photoURL(u):null;
-     if(pu){m=artFigure(pu,{ar:1});m.userData.portrait=1;m.userData.scale=1;}
-     else m=artFigure(fb,mm);
+     /* 战斗演出：全身三维模型 + 兵器；地图上才用头像 */
+     const wn=/^m/.test(k)?'':((u.eq&&u.eq.w)||u.wname||(/^[hn]/.test(k)?'青钢剑':'松纹古剑'));
+     m=(typeof buildArt3D==='function')?buildArt3D(THREE,fb,mm,null,wn):artFigure(fb,mm);
      if(mm&&mm.ar>0.78)m.userData.scale*=0.70;   /* 近方形＝只有头，缩小 */
      if(u.boss)m.userData.scale*=1.18;
      m.traverse(o=>{if(o.material){const mt=o.material;mt.userData.baseO=mt.opacity;}});
@@ -7141,8 +7140,7 @@ function snapObj(obj,w,h,tilt,pad){const P=ensurePR();shadowize(obj);P.r.setSize
 function addCls(url){const cls='pk'+(PN++);PSTYLE.appendChild(document.createTextNode(`.${cls}{background-image:url(${url})}`));return cls;}
 function bodyCls(u){
   if(typeof document==='undefined')return null;
-  {const fc=fbCls(u);if(fc)return 'phb fbody '+fc;}
-  {const ph=photoCls(u);if(ph)return 'phb '+ph;}
+  {const ph=photoCls(u);if(ph)return 'phb token '+ph;}
   const key='b'+portraitKey(u);if(PCACHE[key]!==undefined)return PCACHE[key];
   const P=artOf(u),W=COARSE?150:190,H=COARSE?195:245,face=u.side==='p'?1:-1;
   return PCACHE[key]=cls2d(g=>{
@@ -7321,6 +7319,16 @@ function applyTerrain(){
      +'--ha:rgba(150,52,44,.46);--hh:rgba(91,122,140,.34)}\n';
   css+='.board .spr.tr,.board .tr{filter:grayscale(.72) sepia(.34) brightness(1.06) contrast(.92)}\n';
   css+='.cell.sel{outline-color:#8a3a2e}\n';
+  /* 棋子只用头像：一枚圆形墨框像章立在格上 */
+  css+='.spr .bdy.phb.token{inset:auto 2% 27% 2%;height:auto;aspect-ratio:1/1;'
+     +'border-radius:50%;background-size:cover;background-position:50% 30%;'
+     +'-webkit-mask-image:none;mask-image:none;'
+     +'box-shadow:0 0 0 2px #efe7d6,0 0 0 3.5px rgba(58,53,46,.78),0 5px 8px rgba(40,34,26,.40);'
+     +'filter:none}\n';
+  css+='.spr.us .bdy.phb.token{inset:auto 2% 27% 2%}\n';
+  css+='.spr .bdy.phb.token::after{content:"";position:absolute;left:14%;right:14%;bottom:-16%;height:16%;'
+     +'border-radius:50%;background:radial-gradient(ellipse,rgba(40,34,26,.42),transparent 72%)}\n';
+  css+='.spr.e .bdy.phb.token{box-shadow:0 0 0 2px #efe7d6,0 0 0 3.5px rgba(150,52,44,.80),0 4px 7px rgba(40,34,26,.42)}\n';
   const el=document.createElement('style');el.id='terrcss';el.textContent=css;
   document.head.appendChild(el);TERRCSS=1;
 }
