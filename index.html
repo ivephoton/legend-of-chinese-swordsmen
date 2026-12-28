@@ -6964,7 +6964,8 @@ function buildFor(u){
   /* 有全身立绘就用立绘：头、身、手、兵器是同一张画 */
   {const P=(typeof window!=='undefined'&&window.PHOTO)||null,k=P&&palKey(u),fb=(P&&P.fb&&k)?P.fb[k]:null;
    if(fb){const mm=(P.fbm&&P.fbm[k])||null;
-     m=(typeof buildArt3D==='function')?buildArt3D(THREE,fb,mm,null):artFigure(fb,mm);
+     const wn=/^m/.test(k)?'':((u.eq&&u.eq.w)||u.wname||(/^[hn]/.test(k)?'青钢剑':'松纹古剑'));
+     m=(typeof buildArt3D==='function')?buildArt3D(THREE,fb,mm,null,wn):artFigure(fb,mm);
      if(mm&&mm.ar>0.78)m.userData.scale*=0.70;   /* 近方形＝只有头，缩小 */
      if(u.boss)m.userData.scale*=1.18;
      m.traverse(o=>{if(o.material){const mt=o.material;mt.userData.baseO=mt.opacity;}});
@@ -7374,7 +7375,210 @@ function _skelSpec(W,H){
   ];
 }
 
-function buildArt3D(THREE,url,meta,onReady){
+/* ===== 兵器：按类型建模，挂在手骨上，随招式挥动 ===== */
+function wepType(name){
+  const n=String(name||'');
+  if(/剪/.test(n))return 'jian3';
+  if(/刀/.test(n))return 'dao';
+  if(/钩/.test(n))return 'gou';
+  if(/枪|矛|戟/.test(n))return 'qiang';
+  if(/杖|拐/.test(n))return 'zhang';
+  if(/扇/.test(n))return 'shan';
+  if(/鞭|索/.test(n))return 'bian';
+  if(/幡|旗/.test(n))return 'fan';
+  if(/珠|丸|球|镜|钟|印/.test(n))return 'zhu';
+  if(/笔/.test(n))return 'bi';
+  if(/尘|拂/.test(n))return 'fuchen';
+  return 'jian';
+}
+/* 兵器名里的意象 → 刃的色 */
+function wepTint(name){
+  const n=String(name||'');
+  if(/紫/.test(n))return 0xb48ce8;
+  if(/赤|火|离火|霞|阳/.test(n))return 0xff9a63;
+  if(/青|碧|蛟|龙/.test(n))return 0x8fe8d4;
+  if(/寒|冰|霜|月|白|雪/.test(n))return 0xcfe8ff;
+  if(/金|雷/.test(n))return 0xffe49a;
+  if(/乌|玄|阴|墨/.test(n))return 0x8f93b4;
+  return 0xdfe9f4;
+}
+
+function makeWeapon(THREE,type,tint){
+  const g=new THREE.Group();
+  const steel=new THREE.MeshPhongMaterial({color:0xdfe6ef,specular:0xffffff,shininess:160,
+    emissive:new THREE.Color(tint||0xdfe9f4).multiplyScalar(0.22)});
+  const edge =new THREE.MeshPhongMaterial({color:0xffffff,specular:0xffffff,shininess:220,
+    emissive:new THREE.Color(tint||0xdfe9f4).multiplyScalar(0.55)});
+  const gold =new THREE.MeshPhongMaterial({color:0xd4ab51,specular:0xfff0c0,shininess:120,emissive:0x2e2008});
+  const dark =new THREE.MeshPhongMaterial({color:0x2d211a,specular:0x332820,shininess:24});
+  const red  =new THREE.MeshPhongMaterial({color:0xa8241c,specular:0x552020,shininess:16});
+  const jade =new THREE.MeshPhongMaterial({color:0x3f8f72,specular:0xbfffe8,shininess:90,emissive:0x0d2a20});
+  const add=(m,x,y,z,rx,ry,rz)=>{m.position.set(x||0,y||0,z||0);
+    if(rx||ry||rz)m.rotation.set(rx||0,ry||0,rz||0);g.add(m);return m;};
+
+  const grip=(len,capGold)=>{
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.016,0.018,len,10),dark),0,-len/2,0);
+    for(let i=0;i<4;i++)                                  /* 缠绳 */
+      add(new THREE.Mesh(new THREE.TorusGeometry(0.0175,0.0035,6,12),gold),
+          0,-0.02-i*(len-0.04)/3.2,0,Math.PI/2,0,0);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.026,10,8),capGold?gold:jade),0,-len-0.012,0).scale.y=0.6;
+  };
+  const tassel=(y,col)=>{
+    const t=new THREE.Group();t.position.set(0,y,0);
+    for(let i=0;i<7;i++){
+      const a=i/7*Math.PI*2, L=0.10+Math.random()*0.07;
+      const s=new THREE.Mesh(new THREE.CylinderGeometry(0.0035,0.001,L,4),col||red);
+      s.position.set(Math.cos(a)*0.012,-L/2,Math.sin(a)*0.012);
+      s.rotation.z=Math.cos(a)*0.22;s.rotation.x=Math.sin(a)*0.22;t.add(s);
+    }
+    g.add(t);g.userData.tassel=t;return t;
+  };
+
+  if(type==='jian'){                                   /* 剑：双刃、开槽、云头格、剑穗 */
+    const L=0.92;
+    const b=add(new THREE.Mesh(new THREE.BoxGeometry(0.052,L,0.011),steel),0,L/2+0.03,0);
+    b.geometry.translate(0,0,0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.016,L*0.86,0.015),edge),0,L*0.49,0);     /* 血槽亮线 */
+    const tip=add(new THREE.Mesh(new THREE.ConeGeometry(0.027,0.12,4),edge),0,L+0.09,0);tip.rotation.y=Math.PI/4;tip.scale.z=0.42;
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.17,0.022,0.030),gold),0,0.022,0);        /* 护手 */
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.021,8,6),gold),0.085,0.030,0);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.021,8,6),gold),-0.085,0.030,0);
+    grip(0.145,false);tassel(-0.165);
+  }else if(type==='dao'){                              /* 刀：单刃、带弧、圆盘护手、环首 */
+    const seg=9,L=0.98;
+    for(let i=0;i<seg;i++){
+      const t=i/seg, a=t*0.42;
+      const s=new THREE.Mesh(new THREE.BoxGeometry(0.060-t*0.016,L/seg+0.004,0.013),i>seg-3?edge:steel);
+      s.position.set(Math.sin(a)*0.16, 0.05+Math.cos(a)*(L*t+L/(2*seg)), 0);
+      s.rotation.z=-a;g.add(s);
+      const e=new THREE.Mesh(new THREE.BoxGeometry(0.012,L/seg+0.004,0.016),edge);
+      e.position.set(Math.sin(a)*0.16+0.026-t*0.008,0.05+Math.cos(a)*(L*t+L/(2*seg)),0);
+      e.rotation.z=-a;g.add(e);
+    }
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.072,0.072,0.016,16),gold),0,0.030,0);
+    grip(0.165,true);
+    add(new THREE.Mesh(new THREE.TorusGeometry(0.033,0.009,8,14),gold),0,-0.195,0,Math.PI/2,0,0);
+    tassel(-0.225);
+  }else if(type==='jian3'){                            /* 剪：两股交叉 */
+    [-1,1].forEach(s=>{
+      const b=new THREE.Mesh(new THREE.BoxGeometry(0.040,0.78,0.010),steel);
+      b.position.set(s*0.035,0.44,0);b.rotation.z=-s*0.10;g.add(b);
+      const t=new THREE.Mesh(new THREE.ConeGeometry(0.022,0.11,4),edge);
+      t.position.set(s*0.115,0.86,0);t.rotation.z=-s*0.10;t.rotation.y=Math.PI/4;t.scale.z=0.4;g.add(t);
+    });
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.022,0.034,10),gold),0,0.10,0,Math.PI/2,0,0);
+    grip(0.14,true);tassel(-0.16,jade);
+  }else if(type==='gou'){                              /* 钩：弯刃＋月牙护手 */
+    const b=add(new THREE.Mesh(new THREE.BoxGeometry(0.046,0.72,0.012),steel),0,0.42,0);
+    for(let i=0;i<5;i++){const a=0.22+i*0.26;
+      const s=new THREE.Mesh(new THREE.BoxGeometry(0.040,0.11,0.012),i>2?edge:steel);
+      s.position.set(-Math.sin(a)*0.13,0.80+Math.cos(a)*0.12*i*0.5,0);s.rotation.z=a;g.add(s);}
+    add(new THREE.Mesh(new THREE.TorusGeometry(0.085,0.012,8,18,Math.PI),gold),0,0.055,0,0,0,Math.PI);
+    grip(0.15,true);tassel(-0.175);
+  }else if(type==='qiang'){                            /* 枪：长杆、叶状锋、红缨 */
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.019,0.022,1.55,10),dark),0,0.62,0);
+    for(let i=0;i<5;i++)add(new THREE.Mesh(new THREE.TorusGeometry(0.020,0.004,6,12),gold),0,0.10+i*0.26,0,Math.PI/2,0,0);
+    const h=add(new THREE.Mesh(new THREE.ConeGeometry(0.040,0.26,4),edge),0,1.52,0);h.rotation.y=Math.PI/4;h.scale.z=0.38;
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.030,0.034,0.05,10),gold),0,1.375,0);
+    const t=tassel(1.355);t.scale.setScalar(1.5);
+  }else if(type==='zhang'){                            /* 杖：锡环 */
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.020,0.024,1.42,10),dark),0,0.58,0);
+    add(new THREE.Mesh(new THREE.TorusGeometry(0.085,0.013,8,20),gold),0,1.40,0,0,Math.PI/2,0);
+    for(let i=0;i<4;i++){const a=-0.7+i*0.45;
+      add(new THREE.Mesh(new THREE.TorusGeometry(0.030,0.006,6,12),gold),Math.sin(a)*0.085,1.40+Math.cos(a)*0.085,0,0,Math.PI/2,0);}
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.030,10,8),jade),0,1.30,0);
+  }else if(type==='shan'){                             /* 扇：扇骨＋扇面 */
+    const n=11;
+    for(let i=0;i<n;i++){const a=-0.75+i*(1.5/(n-1));
+      const r=new THREE.Mesh(new THREE.BoxGeometry(0.009,0.52,0.006),gold);
+      r.position.set(Math.sin(a)*0.26,0.26*Math.cos(a)+0.06,0);r.rotation.z=-a;g.add(r);}
+    const m=add(new THREE.Mesh(new THREE.CircleGeometry(0.54,28,Math.PI/2-0.75,1.5),
+      new THREE.MeshPhongMaterial({color:0xf2e6c8,emissive:0x3a3020,side:THREE.DoubleSide,shininess:8})),0,0.06,-0.004);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.016,0.016,0.03,10),gold),0,0.055,0,Math.PI/2,0,0);
+    grip(0.09,true);tassel(-0.105,jade);
+  }else if(type==='bian'){                             /* 鞭：节节相连 */
+    for(let i=0;i<11;i++){
+      const s=new THREE.Mesh(new THREE.CylinderGeometry(0.019-i*0.0011,0.021-i*0.0011,0.085,8),i%2?steel:gold);
+      s.position.set(Math.sin(i*0.4)*0.02,0.09+i*0.088,Math.cos(i*0.4)*0.012);
+      s.rotation.z=Math.sin(i*0.5)*0.12;g.add(s);
+    }
+    grip(0.13,true);
+  }else if(type==='fan'){                              /* 幡：杆＋垂布 */
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.017,0.020,1.35,10),dark),0,0.56,0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.30,0.012,0.012),gold),0.14,1.22,0);
+    const cloth=add(new THREE.Mesh(new THREE.PlaneGeometry(0.26,0.72,1,6),
+      new THREE.MeshPhongMaterial({color:0x7d2b22,emissive:0x2a0c08,side:THREE.DoubleSide,shininess:6})),0.26,0.86,0);
+    g.userData.cloth=cloth;
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.028,10,8),gold),0,1.26,0);
+  }else if(type==='zhu'){                              /* 珠：悬在掌上的宝珠 */
+    const core=add(new THREE.Mesh(new THREE.SphereGeometry(0.085,18,14),
+      new THREE.MeshPhongMaterial({color:0xffffff,emissive:new THREE.Color(tint||0x9fd8ff),
+        emissiveIntensity:1,shininess:200,specular:0xffffff,transparent:true,opacity:0.92})),0,0.22,0);
+    g.userData.orb=core;
+    for(let i=0;i<3;i++){
+      const r=add(new THREE.Mesh(new THREE.TorusGeometry(0.13+i*0.03,0.004,6,28),gold),0,0.22,0);
+      r.rotation.set(1.1*i,0.7*i,0.4*i);
+    }
+  }else if(type==='bi'){                               /* 笔 */
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.014,0.016,0.52,10),dark),0,0.26,0);
+    add(new THREE.Mesh(new THREE.ConeGeometry(0.022,0.17,10),new THREE.MeshPhongMaterial({color:0x1a1410,shininess:30})),0,0.60,0);
+    add(new THREE.Mesh(new THREE.TorusGeometry(0.017,0.005,6,12),gold),0,0.50,0,Math.PI/2,0,0);
+    tassel(-0.02,jade);
+  }else{                                               /* 拂尘 */
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.016,0.019,0.46,10),jade),0,0.23,0);
+    add(new THREE.Mesh(new THREE.TorusGeometry(0.024,0.007,6,12),gold),0,0.46,0,Math.PI/2,0,0);
+    const w=new THREE.Group();w.position.set(0,0.47,0);
+    for(let i=0;i<22;i++){const a=i/22*Math.PI*2,L=0.30+Math.random()*0.16;
+      const s=new THREE.Mesh(new THREE.CylinderGeometry(0.0028,0.0012,L,4),
+        new THREE.MeshPhongMaterial({color:0xf0ece0,emissive:0x3a3830,shininess:12}));
+      s.position.set(Math.cos(a)*0.018,L/2*0.86,Math.sin(a)*0.018);
+      s.rotation.z=Math.cos(a)*0.30;s.rotation.x=Math.sin(a)*0.30;w.add(s);}
+    g.add(w);g.userData.tassel=w;
+  }
+  g.userData.type=type;
+  g.userData.tipY=(type==='qiang')?1.60:(type==='zhang'||type==='fan')?1.42:
+                  (type==='zhu')?0.22:(type==='shan')?0.56:1.02;
+  return g;
+}
+
+/* 刃尖拖影：跟着兵器尖端扫出的带子 */
+function makeTrail(THREE,color,n){
+  n=n||18;
+  const geo=new THREE.BufferGeometry();
+  const pos=new Float32Array(n*2*3), uv=new Float32Array(n*2*2), idx=[];
+  for(let i=0;i<n-1;i++)idx.push(i*2,i*2+1,i*2+3, i*2,i*2+3,i*2+2);
+  for(let i=0;i<n;i++){const t=i/(n-1);uv[i*4]=t;uv[i*4+1]=0;uv[i*4+2]=t;uv[i*4+3]=1;}
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+  geo.setIndex(idx);
+  const cv=document.createElement('canvas');cv.width=64;cv.height=8;
+  const c=cv.getContext('2d'),gr=c.createLinearGradient(0,0,64,0);
+  gr.addColorStop(0,'rgba(255,255,255,0)');gr.addColorStop(0.55,'rgba(255,255,255,.55)');
+  gr.addColorStop(0.92,'rgba(255,255,255,1)');gr.addColorStop(1,'rgba(255,255,255,0)');
+  c.fillStyle=gr;c.fillRect(0,0,64,8);
+  const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),
+    color:color||0xffffff,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,
+    side:THREE.DoubleSide,fog:false}));
+  m.frustumCulled=false;m.renderOrder=6;
+  m.userData={n,hist:[],pos};
+  return m;
+}
+function pushTrail(THREE,trail,a,b,fade){
+  const u=trail.userData, n=u.n;
+  u.hist.unshift([a.clone(),b.clone()]);
+  while(u.hist.length>n)u.hist.pop();
+  const p=u.pos;
+  for(let i=0;i<n;i++){
+    const h=u.hist[Math.min(i,u.hist.length-1)];
+    if(!h)break;
+    p[i*6]=h[0].x;p[i*6+1]=h[0].y;p[i*6+2]=h[0].z;
+    p[i*6+3]=h[1].x;p[i*6+4]=h[1].y;p[i*6+5]=h[1].z;
+  }
+  trail.geometry.attributes.position.needsUpdate=true;
+  trail.material.opacity=fade;
+}
+
+function buildArt3D(THREE,url,meta,onReady,wepName){
   const H=1.92, ar=(meta&&meta.ar)||0.50, W=H*ar;
   const g=new THREE.Group();
   g.userData={kind:'art3d',W,H,scale:1,root:g,face:1,ready:false,bones:null,
@@ -7476,6 +7680,20 @@ function buildArt3D(THREE,url,meta,onReady){
       g.userData.rest=rest;g.userData.spec=spec;g.userData.ready=true;
       /* 骨骼初始旋转留底 */
       g.userData.base={};bones.forEach(b=>{g.userData.base[b.name]=b.rotation.clone();});
+      /* ---- 兵器挂上手骨 ---- */
+      try{
+        if(!wepName)throw 0;
+        const wt=wepType(wepName), tn=wepTint(wepName);
+        const wep=makeWeapon(THREE,wt,tn);
+        const long=(wt==='qiang'||wt==='zhang'||wt==='fan');
+        wep.scale.setScalar(long?0.84:0.92);
+        wep.position.set(0.015,-0.03,0.085);
+        wep.rotation.set(-0.46,0.26, long?0.16:-0.30);
+        byName.hndL.add(wep);
+        g.userData.wep=wep;g.userData.wtype=wt;g.userData.wtint=tn;
+        const tr=makeTrail(THREE,tn,20);g.add(tr);g.userData.trail=tr;
+        g.userData.tipLocal=new THREE.Vector3(0,wep.userData.tipY*(long?0.86:1),0);
+      }catch(e){}
       if(onReady)onReady(g);
     }catch(e){ if(onReady)onReady(g); }
   };
@@ -7521,10 +7739,105 @@ const POSE3D={
            shL:[-2.70,0,-0.42], elbL:[-0.42,0,-0.26], shR:[0,0,0.36], elbR:[0,0,0.46],
            _r:[0,0.06,0],_k:0.00004}
 };
+
+/* ===== 招式编排：按时间走的关键帧，不同兵器不同打法 ===== */
+function _kf(t,b,r){return {t,b,r:r||[0,0,0]};}
+/* 通用段落构件 */
+const CLIP3D=(()=>{
+  const C={};
+  /* 剑：起手回身 → 踏步突进 → 斜劈 → 收势 */
+  C.jian={slash:[
+    _kf(0.00,{chest:[0,-0.30,0],shL:[-0.20,0,-1.05],elbL:[0,0,-0.55],hipL:[-0.22,0,0],knL:[0.34,0,0]},[-0.18,0,-0.12]),
+    _kf(0.16,{chest:[0,-0.58,0],spine:[0,-0.30,0],shL:[-0.88,0,-1.70],elbL:[0,0,-1.05],head:[0,-0.30,0],knL:[0.55,0,0]},[-0.30,0.02,-0.20]),
+    _kf(0.30,{chest:[0,-0.40,0],shL:[-0.55,0,-1.60],elbL:[0,0,-0.80]},[0.30,0.10,0.14]),
+    _kf(0.40,{chest:[0.14,0.72,0],spine:[0.08,0.40,0],hips:[0,0.30,0],head:[0,0.46,0.16],
+              shL:[0.62,0,1.48],elbL:[0.10,0,0.22],hipL:[0.68,0,0],knL:[-0.46,0,0],hipR:[-0.44,0,0],knR:[0.54,0,0]},[0.78,0,0.34]),
+    _kf(0.62,{chest:[0.06,0.46,0],shL:[0.42,0,1.12],elbL:[0.08,0,0.34],hipL:[0.40,0,0]},[0.52,0,0.22]),
+    _kf(0.95,{},[0,0,0])
+  ]};
+  /* 刀：抡圆了劈 */
+  C.dao={slash:[
+    _kf(0.00,{chest:[0,-0.26,0],shL:[-0.30,0,-0.95]},[-0.16,0,-0.10]),
+    _kf(0.18,{chest:[0,-0.66,0],spine:[0,-0.34,0],shL:[-1.60,0,-1.50],elbL:[0,0,-0.70],knL:[0.60,0,0]},[-0.34,0.04,-0.22]),
+    _kf(0.40,{chest:[0.22,0.62,0],spine:[0.14,0.34,0],hips:[0,0.26,0],head:[0.16,0.38,0.12],
+              shL:[1.10,0,1.60],elbL:[0,0,0.20],hipL:[0.74,0,0],knL:[-0.40,0,0]},[0.82,0,0.36]),
+    _kf(0.60,{chest:[0.26,0.40,0],shL:[0.90,0,1.20]},[0.56,0,0.24]),
+    _kf(0.98,{},[0,0,0])
+  ]};
+  /* 枪：缩杆 → 突刺 */
+  C.qiang={slash:[
+    _kf(0.00,{chest:[0,-0.34,0],shL:[-0.55,0,-0.70],elbL:[0,0,-1.25]},[-0.18,0,-0.14]),
+    _kf(0.18,{chest:[0,-0.62,0],spine:[0,-0.32,0],shL:[-0.70,0,-0.55],elbL:[0,0,-1.85],knL:[0.58,0,0]},[-0.36,0,-0.26]),
+    _kf(0.34,{chest:[0,0.16,0],shL:[-1.32,0,-0.18],elbL:[0,0,-0.10],hipL:[0.80,0,0],knL:[-0.48,0,0]},[0.96,0,0.30]),
+    _kf(0.56,{chest:[0,0.08,0],shL:[-1.10,0,-0.30],elbL:[0,0,-0.40]},[0.60,0,0.20]),
+    _kf(0.95,{},[0,0,0])
+  ]};
+  /* 杖/幡：顿地 */
+  C.zhang={slash:[
+    _kf(0.00,{chest:[-0.16,0,0],shL:[-0.80,0,-0.45]},[-0.10,0.02,-0.06]),
+    _kf(0.20,{chest:[-0.34,0,0],shL:[-1.95,0,-0.60],elbL:[-0.30,0,-0.20],hips:[-0.10,0,0]},[-0.14,0.26,-0.10]),
+    _kf(0.36,{chest:[0.34,0,0],spine:[0.20,0,0],shL:[0.30,0,-0.30],hipL:[0.30,0,0],knL:[0.52,0,0],knR:[0.52,0,0]},[0.22,-0.04,0.12]),
+    _kf(0.60,{chest:[0.18,0,0],shL:[-0.20,0,-0.40]},[0.12,0,0.06]),
+    _kf(0.95,{},[0,0,0])
+  ]};
+  C.fan=C.zhang;
+  /* 扇/拂尘/珠：旋身拂扫 */
+  C.shan={slash:[
+    _kf(0.00,{chest:[0,0.30,0],shL:[-0.50,0,0.60]},[-0.10,0,0.10]),
+    _kf(0.20,{chest:[0,0.70,0],spine:[0,0.38,0],shL:[-0.90,0,1.30],head:[0,0.40,0]},[-0.16,0.04,0.22]),
+    _kf(0.42,{chest:[0,-0.76,0],spine:[0,-0.42,0],hips:[0,-0.30,0],head:[0,-0.48,0.14],
+              shL:[-1.30,0,-1.45],elbL:[0,0,-0.35]},[0.46,0.06,-0.30]),
+    _kf(0.66,{chest:[0,-0.40,0],shL:[-0.95,0,-0.95]},[0.26,0,-0.16]),
+    _kf(1.00,{},[0,0,0])
+  ]};
+  C.fuchen=C.shan;C.bian=C.shan;C.zhu=C.shan;C.bi=C.shan;C.gou=C.jian;C.jian3=C.jian;
+  /* 释法：掐诀 → 举器引气 → 放出 */
+  const CAST=[
+    _kf(0.00,{chest:[-0.10,0,0],shL:[-0.70,0,-0.50],shR:[-0.65,0,0.50]},[0,0,0]),
+    _kf(0.22,{chest:[-0.22,0,0],head:[-0.24,0,0],shL:[-1.10,0,-0.30],elbL:[-0.80,0,-0.20],
+              shR:[-1.05,0,0.30],elbR:[-0.78,0,0.18],knL:[0.18,0,0],knR:[0.18,0,0]},[-0.06,0,-0.04]),
+    _kf(0.52,{chest:[-0.40,0,0],spine:[-0.20,0,0],head:[-0.46,0,0],
+              shL:[-2.25,0,-0.55],elbL:[-0.35,0,-0.22],shR:[-2.05,0,0.52],elbR:[-0.32,0,0.20]},[0,0.14,0.04]),
+    _kf(0.76,{chest:[-0.30,0,0],head:[-0.34,0,0],
+              shL:[-1.55,0,-0.85],elbL:[-0.45,0,-0.40],shR:[-1.45,0,0.80],elbR:[-0.42,0,0.36]},[0.26,0.06,0.14]),
+    _kf(1.15,{},[0,0,0])
+  ];
+  for(const k in C)C[k].cast=CAST;
+  return C;
+})();
+/* 在时间 t 上取关键帧插值 */
+function sampleClip(clip,t){
+  if(!clip||!clip.length)return null;
+  if(t<=clip[0].t)return clip[0];
+  if(t>=clip[clip.length-1].t)return clip[clip.length-1];
+  let i=0;while(i<clip.length-1&&clip[i+1].t<t)i++;
+  const a=clip[i],b=clip[i+1];
+  let k=(t-a.t)/Math.max(1e-4,(b.t-a.t));
+  k=k*k*(3-2*k);
+  const out={b:{},r:[0,0,0]};
+  const names={};for(const n in a.b)names[n]=1;for(const n in b.b)names[n]=1;
+  for(const n in names){
+    const A=a.b[n]||[0,0,0],B=b.b[n]||[0,0,0];
+    out.b[n]=[A[0]+(B[0]-A[0])*k,A[1]+(B[1]-A[1])*k,A[2]+(B[2]-A[2])*k];
+  }
+  for(let j=0;j<3;j++)out.r[j]=a.r[j]+(b.r[j]-a.r[j])*k;
+  return out;
+}
+
 function animArt3D(m,pose,t,dt,fx){
   const u=m.userData; if(!u.ready)return;
-  const B=u.bones, P=POSE3D[pose]||POSE3D.idle;
+  const B=u.bones;
   if(!u._p)u._p={};
+  /* 攻击与释法走编排好的时间线；姿势一变就从头播 */
+  let P=POSE3D[pose]||POSE3D.idle, clipF=null;
+  const CL=CLIP3D[u.wtype||'jian']||CLIP3D.jian;
+  const useClip=(pose==='slash'&&CL.slash)||(pose==='cast'&&CL.cast);
+  if(u._pose!==pose){u._pose=pose;u._ct=0;}
+  u._ct=(u._ct||0)+(dt||0.016);
+  if(useClip){
+    clipF=sampleClip(pose==='slash'?CL.slash:CL.cast,u._ct);
+    if(clipF)P={_k:0.000000002,_r:clipF.r};
+  }
   const k=1-Math.pow(P._k===undefined?0.00005:P._k,Math.min(0.05,dt||0.016));
   /* 根位移：上步、腾空、后仰 */
   const R0=P._r||[0,0,0];
@@ -7534,7 +7847,7 @@ function animArt3D(m,pose,t,dt,fx){
   u.rootOff.z+=(R0[2]-u.rootOff.z)*k;
   /* 向目标姿势过渡 */
   for(const n in B){
-    const b=B[n], base=u.base[n], tg=P[n];
+    const b=B[n], base=u.base[n], tg=clipF?clipF.b[n]:P[n];
     const tx=base.x+(tg?tg[0]:0), ty=base.y+(tg?tg[1]:0), tz=base.z+(tg?tg[2]:0);
     b.rotation.x+=(tx-b.rotation.x)*k;
     b.rotation.y+=(ty-b.rotation.y)*k;
@@ -7554,6 +7867,19 @@ function animArt3D(m,pose,t,dt,fx){
     B.chest.rotation.x+=(Math.random()-0.5)*s.shake*0.2;
   }
   if(s.crouch&&B.hips)B.hips.position.y=u.rest[0].y-s.crouch*0.12;
+  /* 刃尖拖影 */
+  if(u.trail&&u.wep&&u.tipLocal){
+    const hot=(pose==='slash'||pose==='cast'||pose==='windup');
+    if(!u._ta)u._ta={a:new THREE.Vector3(),b:new THREE.Vector3()};
+    u.wep.updateWorldMatrix(true,false);
+    const a=u._ta.a.set(0,0,0).applyMatrix4(u.wep.matrixWorld);
+    const b=u._ta.b.copy(u.tipLocal).applyMatrix4(u.wep.matrixWorld);
+    u.root.worldToLocal(a);u.root.worldToLocal(b);
+    const want=hot?(pose==='slash'?0.95:0.55):0;
+    u._tf=(u._tf||0)+((want-(u._tf||0))*Math.min(1,(dt||0.016)*(want>0?14:6)));
+    pushTrail(THREE,u.trail,a,b,u._tf);
+    u.trail.visible=u._tf>0.02;
+  }
 }
 
 /* 取骨骼在世界空间的位置，给特效当挂点 */
