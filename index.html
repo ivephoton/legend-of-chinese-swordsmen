@@ -66,6 +66,7 @@ h1,h3,.big,.jlab,.sname,.scn-t b,.res .big{font-family:var(--f-title)}
 
 /* ===== 标题：仙侠远景（山川 / 云海 / 朝阳 / 仙鹤 / 飞剑） ===== */
 .title{position:relative;z-index:1}
+.bstamp{position:fixed;left:8px;bottom:4px;z-index:90;font-size:10px;letter-spacing:.06em;opacity:.45;color:#6b6252;font-style:normal;pointer-events:none}
 .tscene{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:linear-gradient(180deg,#8fc8ee 0%,#bfe0f2 32%,#f4e6cd 66%,#f7ecd6 100%)}
 .tscene .tbg{position:absolute;inset:-2% -2% -2% -2%;background-size:cover;background-position:50% 42%;
   filter:saturate(1.06) contrast(1.02);animation:tdrift 46s ease-in-out infinite alternate}
@@ -11789,7 +11790,7 @@ function render(){
 const eld=e=>`<span class="eld" style="background:${ELC[e]}"></span>`;
 function vTitle(){
   const has=!!loadGame();
-  return `<div class="title"><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
+  return `<div class="title"><i class="bstamp">build 1229-2325</i><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
   <div class="tside gscroll"><i class="grodt"></i><i class="grod"></i><span class="gseal" style="--ss:58px">蜀山<br>剑侠</span><p class="entitle">Legend of Chinese Swordsmen</p><p class="disp" style="font-size:22px">峨眉三英，二云七矮；飞剑千里，法宝通玄。</p>
   <p class="muted">一部仿《天地劫》式的战棋。三十回章节，终章为三次峨眉斗剑；二十位可控侠士，百种道法，百件法宝。击败敌人有机会掉落法宝，首领必掉。</p>
   <div class="btns"><button class="btn pri" data-a="cont" ${has?'':'disabled'}>继续修行</button>
