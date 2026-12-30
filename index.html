@@ -741,8 +741,8 @@ body{background:transparent}
 .dlg{font-family:var(--f-ui);position:absolute;left:3%;right:3%;bottom:calc(4% + env(safe-area-inset-bottom,0px));min-height:20%;background:linear-gradient(160deg,rgba(10,20,40,.92),rgba(30,16,50,.92));border:2px solid var(--nc,#ffd23f);border-radius:8px;padding:18px 22px 22px;color:#f6eedc;font-size:clamp(16px,2.4vw,21px);line-height:1.8;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:3}
 .dlg.nar{border-color:#ffd23f;text-align:center;font-style:normal;color:#ffe8b0;display:grid;place-items:center}
 /* 名牌要躲开左边的立绘：立绘占 left:2% + min(32vw,300px) */
-.dlg .nm{position:absolute;top:-20px;left:calc(min(32vw,300px) - 1vw + 14px);z-index:3;background:var(--nc,#3fe0b0);color:#0a1420;font-weight:900;padding:3px 18px;border-radius:5px;font-size:clamp(17px,2.1vw,23px);letter-spacing:.18em;box-shadow:0 2px 10px rgba(0,0,0,.45)}
-.dlg[data-side="R"] .nm{left:auto;right:18px}
+.scn>.nm{position:absolute;z-index:6;left:3%;background:var(--nc,#3fe0b0);color:#0a1420;font-weight:900;padding:4px 20px 5px;border-radius:5px 5px 0 0;font-size:clamp(17px,2.1vw,23px);letter-spacing:.18em;line-height:1.35;white-space:nowrap;box-shadow:0 -2px 10px rgba(0,0,0,.45);pointer-events:none}
+
 .dlg .nx{position:absolute;right:14px;bottom:6px;color:#ffd23f;font-size:12px;animation:blinkar .8s steps(2) infinite}
 .scn-skip{position:absolute;right:3%;top:calc(4% + env(safe-area-inset-top,0px));background:rgba(0,0,0,.45);color:#fff;border:1px solid rgba(255,255,255,.5);padding:6px 14px;border-radius:20px;cursor:pointer;z-index:5;font:inherit;font-size:13px}
 .joinc{position:absolute;inset:0;z-index:4;display:none;place-items:center;background:radial-gradient(circle,rgba(10,20,40,.55),rgba(0,0,0,.85))}
@@ -11918,7 +11918,8 @@ function playScene(c,st,ph,onDone,force){
   {const sb=bgURL(def.s);if(sb){el.classList.add('hasbg');el.style.backgroundImage='linear-gradient(180deg,rgba(8,14,28,.28),rgba(8,14,28,.05) 35%,rgba(8,14,28,.42)),url('+sb+')';}}
   el.innerHTML=`<div class="scn-mt"></div><div class="scn-t"><small>第${CN[c]||c}回${c===30?' · '+CN[st+1]+'／三':''}</small><b class="disp">${esc(c===30?def.t:CH[c-1].t)}</b><span>${ph==='pre'?'开场':'终章'}</span></div>
   <div class="vp L"></div><div class="vp R"></div><div class="joinc"></div>
-  <div class="dlg"><div class="nm"></div><div class="tx"></div><div class="nx">▼</div></div>
+  <div class="nm"></div>
+  <div class="dlg"><div class="tx"></div><div class="nx">▼</div></div>
   <button class="scn-skip" data-k="skip">跳过剧情 ▶▶</button>`;
   document.body.appendChild(el);
   SC={el,lines,i:-1,c,st,key,onDone,typing:null,L:null,R:null,joinOpen:false};
@@ -11944,12 +11945,27 @@ function nextLine(){const s=SC;if(!s)return;
   if(!nar){const u=speakerUnit(who,s.c);const side=u.side==='e'?'R':'L';const box=s.el.querySelector('.vp.'+side),other=s.el.querySelector('.vp.'+(side==='L'?'R':'L'));
     if(s[side]!==who){s[side]=who;const cls=vnCls(u,side==='L'?1:-1);
       box.innerHTML=cls?`<i class="vnp ${cls}"></i>`:`<span class="vng ${u.side}">${esc(u.glyph||who[0])}</span>`;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');}
-    box.classList.add('act');other.classList.remove('act');dlg.dataset.side=side;dlg.style.setProperty('--nc',u.side==='e'?'#ff6070':u.side==='n'?'#ffd23f':'#3fe0b0');}
+    box.classList.add('act');other.classList.remove('act');dlg.dataset.side=side;const nc=u.side==='e'?'#ff6070':u.side==='n'?'#ffd23f':'#3fe0b0';dlg.style.setProperty('--nc',nc);s.el.style.setProperty('--nc',nc);placeName(dlg,nm,box,side);}
   else s.el.querySelectorAll('.vp').forEach(v=>v.classList.remove('act'));
   if(/[！!]$/.test(txt)){s.el.classList.remove('shake');void s.el.offsetWidth;s.el.classList.add('shake');sfx('swish');}
   dlg.classList.remove('anim');void dlg.offsetWidth;dlg.classList.add('anim');
   s.cur=txt;tx.textContent='';let k=0;
   s.typing=setInterval(()=>{k+=1;tx.textContent=txt.slice(0,k);if(k>=txt.length){clearInterval(s.typing);s.typing=null;}},32);}
+/* 名牌躲开立绘：用布局尺寸算，不受入场动画的 transform 影响；贴在对话框上沿外面 */
+function placeName(dlg,nm,box,side){
+  nm.style.left='';nm.style.right='';nm.style.bottom='';
+  if(!dlg||!nm||!box||!dlg.offsetWidth)return;
+  const host=nm.offsetParent||dlg.parentNode;
+  const hh=host&&host.offsetHeight?host.offsetHeight:0;
+  if(hh) nm.style.bottom=Math.round(hh-dlg.offsetTop-2)+'px';
+  if(!box.offsetWidth)return;
+  const GAP=16,EDGE=18;
+  const bl=box.offsetLeft, br=box.offsetLeft+box.offsetWidth;
+  const dl=dlg.offsetLeft, dr=dlg.offsetLeft+dlg.offsetWidth;
+  const cap=Math.round(dlg.offsetWidth*0.58);
+  if(side==='L'){nm.style.left=Math.min(Math.max(dl+EDGE,Math.round(br+GAP)),dl+cap)+'px';nm.style.right='auto';}
+  else{nm.style.right=Math.min(Math.max(EDGE,Math.round(dr-bl+GAP)),cap)+'px';nm.style.left='auto';}
+}
 function showJoin(h){const s=SC,j=s.el.querySelector('.joinc'),bc=bodyCls({side:'p',hid:h.id,el:h.el}),hs=S.heroes[h.id],sw=SWS[h.id];
   j.innerHTML=`<div class="jrays"></div><div class="jin"><div class="jlab">新同伴加入</div><div class="jbody">${bc?`<i class="jfig ${bc}"></i>`:`<span class="vng p">${h.glyph}</span>`}</div>
    <div class="jinfo"><b class="disp">${h.name}</b><div>${eld(h.el)}${h.el}行·${h.cls}　Lv.${hs.lv} ${realmTag(hs.lv)}</div><p>${h.desc}</p>
@@ -11973,7 +11989,7 @@ function render(){
 const eld=e=>`<span class="eld" style="background:${ELC[e]}"></span>`;
 function vTitle(){
   const has=!!loadGame();
-  return `<div class="title"><i class="bstamp">build 1230-1443</i><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
+  return `<div class="title"><i class="bstamp">build 1230-1526</i><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
   <div class="tside gscroll"><i class="grodt"></i><i class="grod"></i><span class="gseal" style="--ss:58px">蜀山<br>剑侠</span><p class="entitle">Legend of Chinese Swordsmen</p><p class="disp" style="font-size:22px">峨眉三英，二云七矮；飞剑千里，法宝通玄。</p>
   <p class="muted">一部仿《天地劫》式的战棋。三十回章节，终章为三次峨眉斗剑；二十位可控侠士，百种道法，百件法宝。击败敌人有机会掉落法宝，首领必掉。</p>
   <div class="btns"><button class="btn pri" data-a="cont" ${has?'':'disabled'}>继续修行</button>
