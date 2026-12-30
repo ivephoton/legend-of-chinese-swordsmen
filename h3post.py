@@ -89,7 +89,18 @@ def build_char(key, stand=0.78, footline=0.97):
     _im=_Im.open(os.path.join(OUT,'%s_idle.webp'%key)).convert('RGBA')
     _fw=_im.width//n['idle']
     _a=_np.asarray(_im.crop((0,0,_fw,_im.height)))[:,:,3]
-    _ys=_np.where((_a>120).any(axis=1))[0]
-    _bh=round(float((_ys[-1]-_ys[0]+1)/_im.height),4) if len(_ys) else 0.78
-    _fy=round(float((_ys[-1]+1)/_im.height),4) if len(_ys) else 0.97
+    # 只量身体：举过头顶的刀剑很细，腐蚀一下就没了，按外框算会把身子压小
+    from scipy import ndimage as _nd
+    _m=_a>120; _ys=_np.where(_m.any(axis=1))[0]
+    if len(_ys):
+        _bot=_ys[-1]; _bbox=(_bot-_ys[0]+1)/_im.height
+        _er=_nd.binary_erosion(_m,_np.ones((9,9)))
+        _lb,_nn=_nd.label(_er)
+        if _nn:
+            _sz=_nd.sum(_er,_lb,range(1,_nn+1)); _er=(_lb==int(_np.argmax(_sz))+1)
+        _rr=_np.where(_er.any(axis=1))[0]
+        _body=((_bot-_rr[0]+1)/_im.height) if len(_rr) else _bbox
+        _bh=round(float(max(_body,_bbox*0.62)),4); _fy=round(float((_bot+1)/_im.height),4)
+    else:
+        _bh,_fy=0.78,0.97
     return {'n':n,'ar':round(fw/FH,4),'fw':fw,'bh':_bh,'fy':_fy}
