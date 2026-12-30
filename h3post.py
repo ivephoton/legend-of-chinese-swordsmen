@@ -83,4 +83,13 @@ def build_char(key, stand=0.78, footline=0.97):
             st.paste(pad.crop(c).resize((fw,FH),Image.LANCZOS),(i*fw,0))
         st.save('%s/%s_%s.webp'%(OUT,key,a),'WEBP',quality=90,method=4)
         n[a]=len(fs)
-    return {'n':n,'ar':round(fw/FH,4),'fw':fw}
+    # bh/fy 必须跟着重排一起更新，否则引擎按旧值算高度，角色大小就乱了
+    import numpy as _np
+    from PIL import Image as _Im
+    _im=_Im.open(os.path.join(OUT,'%s_idle.webp'%key)).convert('RGBA')
+    _fw=_im.width//n['idle']
+    _a=_np.asarray(_im.crop((0,0,_fw,_im.height)))[:,:,3]
+    _ys=_np.where((_a>120).any(axis=1))[0]
+    _bh=round(float((_ys[-1]-_ys[0]+1)/_im.height),4) if len(_ys) else 0.78
+    _fy=round(float((_ys[-1]+1)/_im.height),4) if len(_ys) else 0.97
+    return {'n':n,'ar':round(fw/FH,4),'fw':fw,'bh':_bh,'fy':_fy}
