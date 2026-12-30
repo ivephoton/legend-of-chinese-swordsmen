@@ -166,7 +166,9 @@ h1,h3,.big,.jlab,.sname,.scn-t b,.res .big{font-family:var(--f-title)}
 .grid100{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:4px;margin-bottom:18px}
 /* ===== 法宝图标 ===== */
 .itico{display:block;width:40px;height:40px;margin:0 auto 2px;background:center/contain no-repeat;
-  filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+  /* 贴身暗描边：白虹剑、太白剑这类浅色法宝在米色底上才看得见 */
+  filter:drop-shadow(0 0 1px rgba(32,24,10,.8)) drop-shadow(0 0 2px rgba(32,24,10,.45))
+         drop-shadow(0 2px 3px rgba(0,0,0,.35))}
 .itico.big{width:84px;height:84px;margin:0}
 .itico.empty{display:grid;place-items:center;font-size:20px;font-weight:900;font-style:normal;
   color:#6b5b48;background:rgba(0,0,0,.07);border-radius:8px}
@@ -11923,10 +11925,16 @@ function playScene(c,st,ph,onDone,force){
   <button class="scn-skip" data-k="skip">跳过剧情 ▶▶</button>`;
   document.body.appendChild(el);
   SC={el,lines,i:-1,c,st,key,onDone,typing:null,L:null,R:null,joinOpen:false};
-  el.addEventListener('click',e=>{if(e.target.closest('[data-k="skip"]')){endScene();return;}sfx('click');nextLine();});
-  SC.kd=e=>{if(!SC)return;if(e.key==='Escape'){endScene();}else if(e.key===' '||e.key==='Enter'){e.preventDefault();nextLine();}};
+  el.addEventListener('click',e=>{if(e.target.closest('[data-k="skip"]')){endScene();return;}sfx('click');if(rushLine())return;nextLine();});
+  SC.kd=e=>{if(!SC)return;if(e.key==='Escape'){endScene();}else if(e.key===' '||e.key==='Enter'){e.preventDefault();if(rushLine())return;nextLine();}};
   document.addEventListener('keydown',SC.kd);
   requestAnimationFrame(()=>el.classList.add('on'));setTimeout(nextLine,450);}
+/* 正在逐字打的时候，点一下把这句补全；已经打完了才翻下一句 */
+function rushLine(){const s=SC;if(!s||!s.typing)return false;
+  clearInterval(s.typing);s.typing=null;
+  const tx=s.el&&s.el.querySelector('.tx');
+  if(tx&&s.cur!=null)tx.textContent=s.cur;
+  return true;}
 function endScene(){if(!SC)return;const s=SC;SC=null;clearInterval(s.typing);document.removeEventListener('keydown',s.kd);
   for(const ln of s.lines)if(ln[0]==='+')joinHero(ln.slice(1),s.c);
   (S.seenScn=S.seenScn||{})[s.key]=1;saveGame();s.el.classList.remove('on');setTimeout(()=>s.el.remove(),350);s.onDone&&s.onDone();}
@@ -11989,9 +11997,9 @@ function render(){
 const eld=e=>`<span class="eld" style="background:${ELC[e]}"></span>`;
 function vTitle(){
   const has=!!loadGame();
-  return `<div class="title"><i class="bstamp">build 1230-1831</i><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
+  return `<div class="title"><i class="bstamp">build 1230-1923</i><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
   <div class="tside gscroll"><i class="grodt"></i><i class="grod"></i><span class="gseal" style="--ss:58px">蜀山<br>剑侠</span><p class="entitle">Legend of Chinese Swordsmen</p><p class="disp" style="font-size:22px">峨眉三英，二云七矮；飞剑千里，法宝通玄。</p>
-  <p class="muted">一部仿《天地劫》式的战棋。三十回章节，终章为三次峨眉斗剑；二十位可控侠士，百种道法，百件法宝。击败敌人有机会掉落法宝，首领必掉。</p>
+  <p class="muted">一部仿《天地劫》式的战棋。三十回章节，终章为三次峨眉斗剑；二十位可控侠士，一百三十种道法，一百三十件法宝。击败敌人有机会掉落法宝，首领必掉。</p>
   <div class="btns"><button class="btn pri" data-a="cont" ${has?'':'disabled'}>继续修行</button>
   ${savedBattle()?`<button class="btn pri" data-a="resume">继续战斗 · 第${CN[savedBattle().c]}回</button>`:''}<button class="btn" data-a="codein">输入存档码</button>
   <button class="btn ${confirmNew?'red':''}" data-a="new">${confirmNew?'再点一次，覆盖旧档':'新开一局'}</button></div>
@@ -12041,7 +12049,7 @@ function vCamp(){
     body='<p class="muted" style="font-size:13px">亮起的是已领悟的道法。点击任一道法查看详细介绍。</p>'+ELS.map(e=>`<h3>${eld(e)}${e}行道法</h3><div class="skcards">${SKILLS.filter(s=>s.el===e).map(s=>{
       return `<button class="skc ${learned.has(s.id)?'have':'no'}" data-a="skinfo" data-v="${s.id}"><b>${s.name}${s.el2?`<i class="dualt">${eld(s.el)}${eld(s.el2)}${s.el}·${s.el2}</i>`:''}</b><span class="skm">${TYN[s.type]} · ${tierS(s.tier)} · 真元 ${s.mp}${willNeed(s)?` · 需气力 ${willNeed(s)}`:''}</span><span class="ski">${skIntro(s)}</span></button>`;}).join('')}</div>`).join('');}
   return `<div class="wrap"><div class="top"><h1 class="disp">峨眉·凝碧洞府</h1>
-  <div class="tally"><span>${tp('gold','金钱')} <b>${S.gold||0}</b></span><span>群侠 <b>${recruited().length}</b>/20</span><span>法宝 <b>${own}</b>/100</span><span>道法 <b>${learned.size}</b>/130</span><span>${tp('sr','SR点')} <b>${S.sr||0}</b></span></div></div>
+  <div class="tally"><span>${tp('gold','金钱')} <b>${S.gold||0}</b></span><span>群侠 <b>${recruited().length}</b>/20</span><span>法宝 <b>${own}</b>/${TREASURES.length}</span><span>道法 <b>${learned.size}</b>/130</span><span>${tp('sr','SR点')} <b>${S.sr||0}</b></span></div></div>
   <div class="tabs">${[['ch','章回'],['hero','群侠'],['tr','法宝录'],['sk','道法录'],['guide','要略']].map(([k,n])=>`<button class="tab ${TAB===k?'on':''}" data-a="tab" data-v="${k}">${n}</button>`).join('')}
   ${savedBattle()?`<button class="tab resumet" data-a="resume">▶ 继续战斗（第${CN[savedBattle().c]}回 第${savedBattle().turn}回合）</button>`:''}<button class="tab" data-a="codeout" style="margin-left:auto">存档码</button><button class="tab" data-a="totitle">回标题</button></div>${body}</div>${MODAL?vModal():''}`;}
 function vModal(){
@@ -12120,7 +12128,7 @@ function vResult(){
 function vEnding(){
   const _rbg=(typeof bgURL==='function'&&bgURL('mount'))||null;
   return `<div class="wrap resbg${_rbg?' hasbg':''}"${_rbg?` style="background-image:url(${_rbg})"`:''}><div class="res"><div class="big disp win">剑气归元</div>
-  <div class="story" style="margin:18px auto;text-align:left">三次峨眉斗剑已毕。许飞娘伏诛，群邪星散，凝碧崖上云开雾散。二十位侠士各归洞府，潜心修道，以待天劫。<br><br>法宝收集 ${Object.keys(S.inv).length}/100。全部章回仍可重打，继续搜罗剩余法宝。</div>
+  <div class="story" style="margin:18px auto;text-align:left">三次峨眉斗剑已毕。许飞娘伏诛，群邪星散，凝碧崖上云开雾散。二十位侠士各归洞府，潜心修道，以待天劫。<br><br>法宝收集 ${Object.keys(S.inv).length}/${TREASURES.length}。全部章回仍可重打，继续搜罗剩余法宝。</div>
   <button class="btn pri" data-a="back">返回洞府</button></div></div>`;}
 
 /* ---------- 战斗界面 ---------- */
