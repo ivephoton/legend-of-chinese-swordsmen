@@ -740,7 +740,8 @@ body{background:transparent}
 .vng.e{color:#e0303f;border-color:#ff6070}
 .dlg{font-family:var(--f-ui);position:absolute;left:3%;right:3%;bottom:calc(4% + env(safe-area-inset-bottom,0px));min-height:20%;background:linear-gradient(160deg,rgba(10,20,40,.92),rgba(30,16,50,.92));border:2px solid var(--nc,#ffd23f);border-radius:8px;padding:18px 22px 22px;color:#f6eedc;font-size:clamp(16px,2.4vw,21px);line-height:1.8;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:3}
 .dlg.nar{border-color:#ffd23f;text-align:center;font-style:normal;color:#ffe8b0;display:grid;place-items:center}
-.dlg .nm{position:absolute;top:-16px;left:18px;background:var(--nc,#3fe0b0);color:#0a1420;font-weight:900;padding:2px 14px;border-radius:4px;font-size:15px;letter-spacing:.15em}
+/* 名牌要躲开左边的立绘：立绘占 left:2% + min(32vw,300px) */
+.dlg .nm{position:absolute;top:-20px;left:calc(min(32vw,300px) - 1vw + 14px);z-index:3;background:var(--nc,#3fe0b0);color:#0a1420;font-weight:900;padding:3px 18px;border-radius:5px;font-size:clamp(17px,2.1vw,23px);letter-spacing:.18em;box-shadow:0 2px 10px rgba(0,0,0,.45)}
 .dlg[data-side="R"] .nm{left:auto;right:18px}
 .dlg .nx{position:absolute;right:14px;bottom:6px;color:#ffd23f;font-size:12px;animation:blinkar .8s steps(2) infinite}
 .scn-skip{position:absolute;right:3%;top:calc(4% + env(safe-area-inset-top,0px));background:rgba(0,0,0,.45);color:#fff;border:1px solid rgba(255,255,255,.5);padding:6px 14px;border-radius:20px;cursor:pointer;z-index:5;font:inherit;font-size:13px}
@@ -9252,7 +9253,10 @@ function cut3D(stage,figs,el){
       if(ENV&&it.m.userData.kind==='sprite'){
         /* ===== 精灵帧：站在三维地面上，按招式切帧，带位移与残影 ===== */
         const ud=it.mdl.userData, gy=ENV.groundY(it.wx,it.wz), fsign=it.f.side==='R'?-1:1;
-        (ud.vid?animVid:animSprite)(it.mdl,pose,it.t,dt,fsign);
+        /* H3 重做的动作条源图统一朝左；旧的立绘素材是朝右，所以两者镜像符号相反。
+           位移仍然按 fsign 走，保证扑击方向不变。 */
+        const mface = ud.vid ? -fsign : fsign;
+        (ud.vid?animVid:animSprite)(it.mdl,pose,it.t,dt,mface);
         const mo=ud.motion||{x:0,y:0};
         /* 左侧单位在 -x、右侧在 +x；mo.x 为正表示朝对手，所以左侧 +、右侧 - */
         it.mdl.position.set(it.wx+kx*0.004+mo.x*(fsign<0?-1:1), gy+ky*0.004+mo.y, it.wz);
@@ -9265,7 +9269,7 @@ function cut3D(stage,figs,el){
         const pr=ENV.project(it.wx,gy,it.wz,1.92*ud.scale);
         s=(pr.px/1.92)*(1+zm); cx=pr.x+kx; fy=pr.y+ky; cy=-fy;
         const gm=it.ghostObj;
-        if(gm){gm.position.set(cx,fy,0);gm.scale.setScalar(s);gm.userData.face=fsign;}
+        if(gm){gm.position.set(cx,fy,0);gm.scale.setScalar(s);gm.userData.face=mface;}
         const hots=pose==='cast'||pose==='slash'||pose==='windup'||pose==='victory';
         const ahs=s*1.92;
         it.aura.position.set(cx,fy+ahs*0.52,-400);
@@ -11878,7 +11882,7 @@ function render(){
 const eld=e=>`<span class="eld" style="background:${ELC[e]}"></span>`;
 function vTitle(){
   const has=!!loadGame();
-  return `<div class="title"><i class="bstamp">build 1230-0946</i><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
+  return `<div class="title"><i class="bstamp">build 1230-1258</i><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
   <div class="tside gscroll"><i class="grodt"></i><i class="grod"></i><span class="gseal" style="--ss:58px">蜀山<br>剑侠</span><p class="entitle">Legend of Chinese Swordsmen</p><p class="disp" style="font-size:22px">峨眉三英，二云七矮；飞剑千里，法宝通玄。</p>
   <p class="muted">一部仿《天地劫》式的战棋。三十回章节，终章为三次峨眉斗剑；二十位可控侠士，百种道法，百件法宝。击败敌人有机会掉落法宝，首领必掉。</p>
   <div class="btns"><button class="btn pri" data-a="cont" ${has?'':'disabled'}>继续修行</button>
