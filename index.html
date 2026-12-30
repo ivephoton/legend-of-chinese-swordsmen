@@ -6354,6 +6354,7 @@ const upMax=k=>UPG[k].max||30;
 const upCost=l=>60+l*45;
 function heroSkills(id){
   const h=HEROES[id],s=S.heroes[id],out=h.skills.filter(x=>x.lv<=s.lv).map(x=>x.sid);
+  if(S.bonusSk&&S.bonusSk[id])for(const sid of S.bonusSk[id])if(!out.includes(sid))out.push(sid);
   for(const k of ['w','m','a']){const tid=s.eq[k];if(tid!=null&&TREASURES[tid].sk!=null&&!out.includes(TREASURES[tid].sk))out.push(TREASURES[tid].sk);}
   return out;}
 
@@ -7052,14 +7053,14 @@ function buildFor(u){
    const vd=(P&&P.vid&&k)?P.vid[k]:null, vdm=(P&&P.vidm&&k)?P.vidm[k]:null;
    if(vd&&vdm&&typeof vidFigure==='function'){
      const mv=vidFigure(THREE,vd,vdm);
-     if(mv){ m=mv; if(u.boss)m.userData.scale*=1.18;
+     if(mv){ m=mv; if(u.boss&&u.side!=='p')m.userData.scale*=1.18;
        m.traverse(o=>{if(o.material){const mt=o.material;mt.userData.baseO=mt.opacity;}});
        return m; }
    }
    const af=(P&&P.act&&k)?P.act[k]:null, afm=(P&&P.actm&&k)?P.actm[k]:null;
    if(af&&typeof spriteFigure==='function'){
      m=spriteFigure(THREE,af,afm);
-     if(u.boss)m.userData.scale*=1.18;
+     if(u.boss&&u.side!=='p')m.userData.scale*=1.18;
      m.traverse(o=>{if(o.material){const mt=o.material;mt.userData.baseO=mt.opacity;}});
      return m;}
    /* 没有动作帧就退回旧的立绘充气模型（现在三十人全有帧，这条基本走不到） */
@@ -8276,7 +8277,8 @@ function animVid(m, pose, t, dt, flip){
     u.shadow.material.opacity = 0.40 * Math.max(0.18, 1 - u.off.y * 1.2);
   }
 
-  const fast = (M.gh || 0) > 0 && u.pt < 0.26;
+  /* H3 的动作条本身带动态模糊，再叠半透明副本会看成多出一条尾巴，关掉 */
+  const fast = false;
   for (let i = 0; i < u.GH.length; i++){
     const gh = u.GH[i];
     const a = fast ? (0.26 - i * 0.08) * Math.max(0, 1 - u.pt / 0.26) : 0;
@@ -9200,7 +9202,8 @@ function cut3D(stage,figs,el){
     const aura=new THREE.Sprite(new THREE.SpriteMaterial({map:gt,color:new THREE.Color(ELC[f.u.el]).lerp(new THREE.Color(0xffffff),0.2),blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,depthTest:false,opacity:0.30}));
     aura.position.z=-400;aura.renderOrder=-2;scene.add(aura);
     const sh=new THREE.Sprite(new THREE.SpriteMaterial({map:gt,color:0x000000,transparent:true,depthWrite:false,depthTest:false,opacity:0.45}));sh.position.z=-450;sh.renderOrder=-3;scene.add(sh);
-    const wx=(f.side==='R'?1:-1)*1.12, wz=(f.side==='R'?-0.24:0.24);
+    /* 两边必须站在同一条地平线上：景深一旦不同，近的那个又大又低 */
+    const wx=(f.side==='R'?1:-1)*1.12, wz=0;
     const gshadow=ENV?ENV.blob():null;
     return {f,m,mdl,is3,isSp,ghostObj,aura,sh,t:R()*6,wx,wz,gshadow};});
   // 五行粒子
@@ -10959,6 +10962,93 @@ function evReinforce(e){
     logL('援军到了！','up');sfx('gong');
   }
 }
+/* ===== 剧情必须有后果 =====
+   参照机战：每一次战斗中剧情都要落到机制上——敌方增援、嫡系来援、
+   新法宝或新道法。事件数据里没写机制的，按触发类型在这里补一个。 */
+function evSpawnFoes(n){
+  const lv=elv(B.c)+1;
+  const src=B.units.filter(u=>u.side==='e'&&!u.boss);
+  if(!src.length)return 0;
+  const cand=[];for(let y=0;y<H;y++)for(let x=W-3;x<W;x++)if(!unitAt(x,y)&&B.map[y][x]!==4)cand.push([x,y]);
+  shuf(cand); let k=0;
+  for(let i=0;i<n&&cand[i];i++){
+    const t=src[i%src.length];
+    const u=makeFoe([t.name,t.cls,t.el],lv,false);
+    [u.x,u.y]=cand[i];B.units.push(u);k++;}
+  if(k){logL('敌军援兵杀到！','up');sfx('boom');}
+  return k;
+}
+function evJoinAlly(){
+  const cand=[];for(let y=0;y<H;y++)for(let x=0;x<3;x++)if(!unitAt(x,y)&&B.map[y][x]!==4)cand.push([x,y]);
+  if(!cand.length)return null;
+  shuf(cand);
+  const inB=id=>B.units.some(z=>z.hid===id);
+  let pool=Object.keys(S.heroes).map(Number).filter(id=>!inB(id));
+  if(!pool.length){
+    const lock=HEROES.filter(h=>!S.heroes[h.id]).map(h=>h.id);
+    if(!lock.length)return null;
+    const id=lock[0];
+    S.heroes[id]={lv:Math.max(2,elv(B.c)),exp:0,eq:{w:null,m:null,a:null}};
+    pool=[id];
+  }
+  const id=pool[0], h=HEROES[id];
+  const u=makeHeroUnit(id);[u.x,u.y]=cand[0];u.will=120;B.units.push(u);
+  if(B.heroIds.indexOf(id)<0)B.heroIds.push(id);
+  B.start=B.start||{};B.start[id]={lv:S.heroes[id].lv,exp:S.heroes[id].exp,st:heroStats(id)};
+  logL(`${h.name} 赶到，入阵助战！`,'up');sfx('gong');
+  if(typeof toast==='function')toast('援军 · '+h.name+' 入阵');
+  return h.name;
+}
+function evGiveItem(){
+  const T=Math.min(14,1+Math.floor((B.c-1)/3)), t=clamp(T+1,1,14);
+  let pool=TREASURES.filter(z=>z.tier===t);
+  if(!pool.length)pool=TREASURES.filter(z=>z.tier<=t);
+  if(!pool.length)return null;
+  const un=pool.filter(z=>!S.inv[z.id]);
+  const tr=un.length?un[0]:pool[0];
+  S.inv[tr.id]=(S.inv[tr.id]||0)+1;(B.drops=B.drops||[]).push(tr.id);
+  logL(`阵中拾得法宝【${tr.name}】`,'drop');sfx('drop');
+  const me=B.units.find(u=>u.side==='p'&&u.hp>0);
+  if(me&&typeof showLoot==='function')showLoot(me,tr.id);
+  return tr.name;
+}
+function evTeachSkill(){
+  const who=B.units.filter(u=>u.side==='p'&&u.hid!=null&&u.hp>0);
+  if(!who.length)return null;
+  const tier=clamp(1+Math.floor((B.c-1)/8),1,5);
+  for(const u of who){
+    const have=new Set(u.skills||[]);
+    const cand=SKILLS.filter(sk=>sk.el===u.el&&sk.tier<=tier&&!have.has(sk.id));
+    if(!cand.length)continue;
+    const sk=cand[cand.length-1];
+    S.bonusSk=S.bonusSk||{};(S.bonusSk[u.hid]=S.bonusSk[u.hid]||[]).push(sk.id);
+    u.skills=(u.skills||[]).concat([sk.id]);
+    logL(`${u.name} 临阵悟得道法【${sk.name}】`,'up');sfx('gong');
+    if(typeof toast==='function')toast(u.name+' 领悟 · '+sk.name);
+    return sk.name;
+  }
+  return null;
+}
+function evAutoPayoff(e,idx){
+  if(e.when==='reinforce')return;                 /* 本来就有援军 */
+  if(e._paid)return; e._paid=1;
+  const w=e.when||'', c=B.c||1;
+  const order = w==='turn'      ? ['foes','ally','item','skill']
+              : w==='bossHp'    ? ['ally','foes','skill','item']
+              : w==='enemyLeft' ? ['item','skill','ally','foes']
+              : w==='allyDown'  ? ['ally','item','foes','skill']
+              :                   ['skill','item','foes','ally'];   /* bossEngage 等 */
+  const rot=(c+idx)%order.length;
+  for(let i=0;i<order.length;i++){
+    const kind=order[(rot+i)%order.length];
+    let ok=null;
+    if(kind==='foes')      ok=evSpawnFoes(2)?'foes':null;
+    else if(kind==='ally') ok=evJoinAlly();
+    else if(kind==='item') ok=evGiveItem();
+    else if(kind==='skill')ok=evTeachSkill();
+    if(ok)return kind;
+  }
+}
 /* 排空事件队列 */
 async function evDrain(){
   if(!B||!B.evq||!B.evq.length)return;
@@ -10970,6 +11060,7 @@ async function evDrain(){
       window.__evseen=(window.__evseen||0)+1;await playLines(e.lines);
     }
     if(e.when==='reinforce'){evReinforce(e);render();await sleep(FAST?0:500);}
+    else{try{evAutoPayoff(e,q.indexOf(e));}catch(err){}render();await sleep(FAST?0:420);}
   }
 }
 /* ================= 说得（劝降） ================= */
@@ -11882,7 +11973,7 @@ function render(){
 const eld=e=>`<span class="eld" style="background:${ELC[e]}"></span>`;
 function vTitle(){
   const has=!!loadGame();
-  return `<div class="title"><i class="bstamp">build 1230-1258</i><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
+  return `<div class="title"><i class="bstamp">build 1230-1322</i><div class="tscene" aria-hidden="true"><div class="tbg" id="tbg" style="${bgURL('mount')?`background-image:url(${bgURL('mount')})`:''}"></div><div class="tsun"></div><div class="tcl c"></div><div class="tcl a"></div><div class="tcl b"></div><div class="tscrim"></div><i class="tsword" style="top:30%;width:18vw"></i><i class="tsword s2" style="top:46%;width:13vw"></i><i class="tsword s3" style="top:22%;width:22vw"></i><div class="crane k1"><i class="cw"></i></div><div class="crane k2"><i class="cw"></i></div><div class="crane k3"><i class="cw"></i></div><div class="crane k4"><i class="cw"></i></div><div class="tmote"></div></div><div class="vt disp">蜀山<span>剑侠</span><br>天劫录</div>
   <div class="tside gscroll"><i class="grodt"></i><i class="grod"></i><span class="gseal" style="--ss:58px">蜀山<br>剑侠</span><p class="entitle">Legend of Chinese Swordsmen</p><p class="disp" style="font-size:22px">峨眉三英，二云七矮；飞剑千里，法宝通玄。</p>
   <p class="muted">一部仿《天地劫》式的战棋。三十回章节，终章为三次峨眉斗剑；二十位可控侠士，百种道法，百件法宝。击败敌人有机会掉落法宝，首领必掉。</p>
   <div class="btns"><button class="btn pri" data-a="cont" ${has?'':'disabled'}>继续修行</button>
