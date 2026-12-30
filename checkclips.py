@@ -5,7 +5,7 @@ import sys, glob, os, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stabilize import jitter
 # 真实大动作（下蹲、侧步）本来就会动，这里只抓帧被切碎那种灾难性错位
-LIM = {'foot': 14.0, 'cx': 30.0, 'h': 30.0}
+LIM = {'foot': 14.0, 'cx': 30.0, 'h': 42.0}   # 披风摆动本来就会改变外廓高度
 def run(root='.'):
     M = json.load(open(os.path.join(root,'vid_meta.json'), encoding='utf-8'))
     bad = []

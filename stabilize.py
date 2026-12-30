@@ -4,7 +4,7 @@
 import numpy as np
 from PIL import Image
 
-def anchors(a, thr=40):
+def anchors(a, thr=120):   # 灰底抠像后边缘是软的，量实体部分才准
     m = a > thr
     if m.sum() < 120: return None
     rows = np.where(m.any(1))[0]
